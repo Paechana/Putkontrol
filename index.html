@@ -69,5 +69,196 @@ async function loadInstitution(){
 }
 $('institutionRefresh').onclick=loadInstitution;
 
-db.auth.onAuthStateChange((_event,s)=>{session(s);setTimeout(load,0);});db.auth.getSession().then(({data,error})=>{if(error)return err(error);session(data.session);msg(user?'Влязъл си в профила.':'Влез или се регистрирай, за да подадеш сигнал.');load();});
+db.auth.onAuthStateChange((_event,s)=>{session(s);setTimeout(load,0);});db.auth.getSession().then(({data,error})=>{if(error)return err(error);session(data.session);msg(user?'Влязъл си в профила.':'Влез или се регистрирай, за да подадеш сигнал.');load();});// EKATTE - v0.7
+const geoIds = ['region', 'municipality', 'settlement'];
+const geoSelect = {};
+let geoEpoch = 0;
+
+for (const id of geoIds) {
+  const old = $(id);
+  const label = document.createElement('label');
+  label.textContent = old.parentElement.firstChild.textContent;
+  const select = document.createElement('select');
+  select.id = id + '_select';
+  label.append(select);
+  geoSelect[id] = select;
+  old.parentElement.before(label);
+  old.parentElement.hidden = true;
+}
+
+geoSelect.region.parentElement.after(
+  geoSelect.municipality.parentElement
+);
+geoSelect.municipality.parentElement.after(
+  geoSelect.settlement.parentElement
+);
+
+const geoStatus = document.createElement('p');
+geoSelect.settlement.parentElement.after(geoStatus);
+
+function geoOptions(id, rows, placeholder) {
+  const select = geoSelect[id];
+  select.replaceChildren(new Option(placeholder, ''));
+  for (const row of rows) {
+    const o = new Option(
+      id === 'settlement'
+        ? [row.kind, row.name].filter(Boolean).join(' ')
+        : row.name,
+      row.code
+    );
+    o.dataset.name = row.name;
+    select.add(o);
+  }
+  select.disabled = !rows.length;
+}
+
+function geoSync(id) {
+  $(id).value =
+    geoSelect[id].selectedOptions[0]?.dataset.name || '';
+}
+
+async function geoLoad(table, columns, filter, value) {
+  let q = db.from(table).select(columns).order('name');
+  if (filter) q = q.eq(filter, value);
+  const { data, error } = await q;
+  if (error) throw error;
+  return data || [];
+}
+
+function geoResetChildren() {
+  geoOptions('municipality', [], 'Избери община');
+  geoOptions('settlement', [], 'Избери населено място');
+  $('municipality').value = '';
+  $('settlement').value = '';
+}
+
+async function geoMunicipalities(epoch) {
+  geoResetChildren();
+  if (!geoSelect.region.value) return;
+  const rows = await geoLoad(
+    'municipalities', 'code,name',
+    'region_code', geoSelect.region.value
+  );
+  if (epoch === geoEpoch)
+    geoOptions('municipality', rows, 'Избери община');
+}
+
+async function geoSettlements(epoch) {
+  geoOptions('settlement', [], 'Избери населено място');
+  $('settlement').value = '';
+  if (!geoSelect.municipality.value) return;
+  const rows = await geoLoad(
+    'settlements', 'code,name,kind',
+    'municipality_code', geoSelect.municipality.value
+  );
+  if (epoch === geoEpoch)
+    geoOptions('settlement', rows, 'Избери населено място');
+}
+
+geoSelect.region.onchange = async () => {
+  const epoch = ++geoEpoch;
+  addressEpoch++;
+  $('lookupAddress').disabled = false;
+  geoSync('region');
+  try {
+    await geoMunicipalities(epoch);
+    geoStatus.textContent = '';
+  } catch (e) {
+    geoStatus.textContent = e.message;
+  }
+  routingHint();
+};
+
+geoSelect.municipality.onchange = async () => {
+  const epoch = ++geoEpoch;
+  addressEpoch++;
+  $('lookupAddress').disabled = false;
+  geoSync('municipality');
+  try {
+    await geoSettlements(epoch);
+    geoStatus.textContent = '';
+  } catch (e) {
+    geoStatus.textContent = e.message;
+  }
+  routingHint();
+};
+
+geoSelect.settlement.onchange = () => {
+  geoEpoch++;
+  addressEpoch++;
+  $('lookupAddress').disabled = false;
+  geoSync('settlement');
+  routingHint();
+};
+
+function geoReset() {
+  geoEpoch++;
+  geoSelect.region.value = '';
+  $('region').value = '';
+  geoResetChildren();
+  geoStatus.textContent = '';
+}
+
+const oldClearAddress = clearAddress;
+clearAddress = function () {
+  oldClearAddress();
+  geoReset();
+};
+
+for (const id of ['lat', 'lon'])
+  $(id).addEventListener('input', geoReset);
+
+$('reportForm').addEventListener('reset', geoReset);
+
+function geoNormalize(s) {
+  return String(s || '').toLowerCase().trim()
+    .replace(/^(област|община|гр\.|с\.)\s*/u, '')
+    .trim();
+}
+
+function geoMatch(id, name) {
+  const n = geoNormalize(name);
+  const matches = [...geoSelect[id].options].filter(
+    o => o.value && geoNormalize(o.dataset.name) === n
+  );
+  geoSelect[id].value =
+    n && matches.length === 1 ? matches[0].value : '';
+  geoSync(id);
+  return !!geoSelect[id].value;
+}
+
+const oldLookup = $('lookupAddress').onclick;
+
+$('lookupAddress').onclick = async () => {
+  const epoch = ++geoEpoch;
+  await oldLookup();
+  if (epoch !== geoEpoch) return;
+  const suggested = Object.fromEntries(
+    geoIds.map(id => [id, $(id).value])
+  );
+  try {
+    geoMatch('region', suggested.region);
+    await geoMunicipalities(epoch);
+    if (epoch !== geoEpoch) return;
+    geoMatch('municipality', suggested.municipality);
+    await geoSettlements(epoch);
+    if (epoch !== geoEpoch) return;
+    const matched = geoMatch('settlement', suggested.settlement);
+    geoStatus.textContent = matched
+      ? 'Съвпадение с ЕКАТТЕ. Провери избора.'
+      : 'Избери местоположението ръчно.';
+    routingHint();
+  } catch (e) {
+    geoStatus.textContent = 'Грешка при ЕКАТТЕ: ' + e.message;
+  }
+};
+
+geoReset();
+geoLoad('regions', 'code,name')
+  .then(rows => geoOptions('region', rows, 'Избери област'))
+  .catch(e => geoStatus.textContent = e.message);
+
+document.title = 'ПЪТ КОНТРОЛ 0.7';
+document.querySelector('.brand div div').textContent =
+  'За по-безопасни пътища · 0.7';
 </script></body></html>
