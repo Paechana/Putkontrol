@@ -956,4 +956,213 @@ document.querySelector('.brand div div').textContent =
   'За по-безопасни пътища · 1.2';
 
 render();
+ // Administration panel - v1.3
+
+const adminLink = element('a', 'Администратор');
+adminLink.href = '#adminPanel';
+adminLink.hidden = true;
+document.querySelector('nav').append(adminLink);
+
+const adminPanel = document.createElement('section');
+adminPanel.id = 'adminPanel';
+adminPanel.hidden = true;
+
+const adminNotice = element('p', '');
+const adminReports = document.createElement('div');
+
+const adminRefresh = element('button', 'Обнови сигналите');
+
+adminPanel.append(
+  element('h2', 'Администраторски панел'),
+  element('small', 'Управление и възлагане на сигнали'),
+  adminRefresh,
+  adminNotice,
+  adminReports
+);
+
+document.querySelector('main').append(adminPanel);
+
+let adminEpoch = 0;
+
+async function loadAdmin() {
+  const epoch = ++adminEpoch;
+  const uid = user?.id;
+
+  adminPanel.hidden = true;
+  adminLink.hidden = true;
+  adminReports.replaceChildren();
+
+  if (!uid) return;
+
+  try {
+    const {data: allowed, error: accessError} =
+      await db.rpc('is_app_admin');
+
+    if (epoch !== adminEpoch || user?.id !== uid) return;
+    if (accessError) throw accessError;
+    if (!allowed) return;
+
+    adminPanel.hidden = false;
+    adminLink.hidden = false;
+
+    adminNotice.textContent = 'Зареждане...';
+
+    const {data: institutions, error: ie} =
+      await db.from('institutions')
+        .select('id,name,region_code,municipality_code')
+        .order('name');
+
+    if (ie) throw ie;
+
+    const {data: reports, error: re} =
+      await db.from('reports')
+        .select('*')
+        .order('created_at', {ascending:false})
+        .limit(500);
+
+    if (re) throw re;
+
+    if (epoch !== adminEpoch || user?.id !== uid) return;
+
+    adminNotice.textContent =
+      'Налични сигнали: ' + reports.length;
+
+    for (const r of reports) {
+      const article = document.createElement('article');
+
+      const number = element('h3',
+        r.report_number || 'Без номер'
+      );
+
+      number.style.color = '#f4b52c';
+
+      article.append(
+        number,
+        element('strong', r.category),
+        element('p', r.description || ''),
+        element('p', 'Статус: ' +
+          (statuses[r.status] || r.status)),
+        element('p', 'Област: ' +
+          (r.region || 'Неустановена')),
+        element('p', 'Община: ' +
+          (r.municipality || 'Неустановена')),
+        element('p', 'Населено място: ' +
+          (r.settlement || 'Неустановено'))
+      );
+
+      const suggested = institutions.find(
+        i => i.id === r.suggested_institution_id
+      );
+
+      article.append(element('p',
+        'Предложен адресат: ' +
+        (suggested?.name || 'Неустановен')
+      ));
+
+      article.append(element('p',
+        'Възложено на: ' +
+        (r.institution || 'Няма')
+      ));
+
+      if (r.status !== 'resolved') {
+        const select = document.createElement('select');
+
+        select.add(new Option('Избери институция', ''));
+
+        for (const i of institutions) {
+          select.add(new Option(i.name, i.id));
+        }
+
+        select.value =
+          r.institution_id ||
+          r.suggested_institution_id || '';
+
+        if (!select.value) select.value = '';
+
+        const assign = element('button', 'Възложи сигнала');
+
+        assign.onclick = async () => {
+          if (!select.value) {
+            adminNotice.textContent =
+              'Първо избери институция.';
+            return;
+          }
+
+          const institution =
+            institutions.find(i => i.id === select.value);
+
+          if (!institution) return;
+
+          if (!confirm(
+            'Възлагане на ' + r.report_number +
+            ' към ' + institution.name + '?'
+          )) return;
+
+          assign.disabled = true;
+
+          try {
+            const {error} = await db.rpc(
+              'admin_assign_report',
+              {
+                p_report_id: r.id,
+                p_institution_id: institution.id
+              }
+            );
+
+            if (error) throw error;
+
+            await load();
+            await loadAdmin();
+
+            adminNotice.textContent =
+              'Сигналът е възложен успешно.';
+
+          } catch (e) {
+            adminNotice.textContent =
+              'Грешка: ' + e.message;
+          } finally {
+            assign.disabled = false;
+          }
+        };
+
+        article.append(
+          element('label', 'Избери адресат'),
+          select,
+          assign
+        );
+      }
+
+      adminReports.append(article);
+    }
+
+  } catch (e) {
+    if (epoch === adminEpoch) {
+      adminNotice.textContent = 'Грешка: ' + e.message;
+    }
+  }
+}
+
+historyLabels.institution_assigned =
+  'Сигналът е възложен на институция';
+
+adminRefresh.onclick = loadAdmin;
+adminLink.onclick = loadAdmin;
+
+const sessionV12 = session;
+
+session = function(s) {
+  sessionV12(s);
+  adminEpoch++;
+  adminPanel.hidden = true;
+  adminLink.hidden = true;
+  adminReports.replaceChildren();
+  if (user) setTimeout(loadAdmin, 0);
+};
+
+document.title = 'ПЪТ КОНТРОЛ 1.3';
+
+document.querySelector('.brand div div').textContent =
+  'За по-безопасни пътища · 1.3';
+
+loadAdmin();
 </script></body></html>
