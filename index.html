@@ -261,4 +261,71 @@ geoLoad('regions', 'code,name')
 document.title = 'ПЪТ КОНТРОЛ 0.7';
 document.querySelector('.brand div div').textContent =
   'За по-безопасни пътища · 0.7';
+ // EKATTE GPS - v0.8
+$('lookupAddress').onclick = async () => {
+  const epoch = ++geoEpoch;
+  const addressRun = addressEpoch + 1;
+
+  await oldLookup();
+
+  if (epoch !== geoEpoch ||
+      addressRun !== addressEpoch) return;
+
+  const suggested = Object.fromEntries(
+    geoIds.map(id => [id, $(id).value])
+  );
+
+  try {
+    geoMatch('region', suggested.region);
+    await geoMunicipalities(epoch);
+    if (epoch !== geoEpoch) return;
+
+    geoMatch('municipality', suggested.municipality);
+
+    if (!geoSelect.municipality.value &&
+        geoSelect.region.value &&
+        suggested.settlement) {
+
+      const codes = [...geoSelect.municipality.options]
+        .map(o => o.value).filter(Boolean);
+
+      if (codes.length) {
+        const { data, error } = await db
+          .from('settlements')
+          .select('code,name,municipality_code')
+          .in('municipality_code', codes)
+          .ilike('name', geoNormalize(suggested.settlement));
+
+        if (error) throw error;
+        if (epoch !== geoEpoch) return;
+
+        if (data.length === 1) {
+          geoSelect.municipality.value =
+            data[0].municipality_code;
+          geoSync('municipality');
+        }
+      }
+    }
+
+    await geoSettlements(epoch);
+    if (epoch !== geoEpoch) return;
+
+    const matched = geoMatch(
+      'settlement', suggested.settlement
+    );
+
+    geoStatus.textContent = matched
+      ? 'Адресът е разпознат чрез ЕКАТТЕ. Провери избора.'
+      : 'Избери липсващите данни ръчно.';
+
+    routingHint();
+
+  } catch (e) {
+    geoStatus.textContent = 'ЕКАТТЕ: ' + e.message;
+  }
+};
+
+document.title = 'ПЪТ КОНТРОЛ 0.8';
+document.querySelector('.brand div div').textContent =
+  'За по-безопасни пътища · 0.8';
 </script></body></html>
