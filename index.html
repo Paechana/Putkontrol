@@ -423,4 +423,18 @@ document.querySelector('.brand div div').textContent =
 
 document.querySelector('.stats + small').textContent =
   'Статистика за избраната територия от последните до 500 сигнала.';
+ // Mobile filters
+const mobileStyle = document.createElement('style');
+mobileStyle.textContent = `
+@media (max-width: 600px) {
+  .filters {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+  .filters select {
+    width: 100%;
+    min-width: 0;
+  }
+}`;
+document.head.append(mobileStyle);
 </script></body></html>
