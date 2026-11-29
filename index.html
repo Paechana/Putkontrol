@@ -2157,4 +2157,371 @@ document.querySelector('.brand div div').textContent =
 render();
 loadNotifications();
 loadStatistics();
+ // Mobile navigation - v1.7
+
+const styleV17 = document.createElement('style');
+
+styleV17.textContent = `
+body {
+  padding-bottom:90px;
+  overflow-x:hidden;
+}
+header {
+  padding:14px;
+}
+main {
+  padding:10px;
+}
+#mobileNav17 {
+  position:fixed;
+  bottom:0;
+  left:0;
+  right:0;
+  z-index:2000;
+  display:grid;
+  grid-template-columns:repeat(5,minmax(0,1fr));
+  background:#152333;
+  border-top:1px solid #435163;
+  padding:6px 3px;
+  padding-bottom:calc(6px + env(safe-area-inset-bottom));
+}
+#mobileNav17 button {
+  background:transparent;
+  color:#b9c7d4;
+  padding:8px 0;
+  margin:0;
+  font-size:11px;
+  border-radius:8px;
+}
+#mobileNav17 button span {
+  display:block;
+  font-size:23px;
+  margin-bottom:4px;
+}
+#mobileNav17 button.active {
+  color:#f4b52c;
+  background:#263648;
+}
+#homeScreen17 button {
+  min-height:50px;
+}
+#map {
+  height:55vh;
+  min-height:280px;
+}
+#reports article {
+  background:#111c29;
+  padding:14px;
+  margin:10px 0;
+  border-radius:10px;
+}
+.screenTitle17 {
+  color:#f4b52c;
+  margin:4px 0 15px;
+}
+`;
+
+document.head.append(styleV17);
+
+const main17 = document.querySelector('main');
+const oldNav17 = document.querySelector('nav');
+
+oldNav17.hidden = true;
+
+const stats17 = document.querySelector('.stats')
+  .closest('section');
+
+const home17 = document.createElement('section');
+home17.id = 'homeScreen17';
+
+const register17 = document.createElement('section');
+register17.id = 'registerScreen17';
+
+const account17 = document.createElement('section');
+account17.id = 'accountScreen17';
+
+register17.append(
+  element('h2','Регистър на сигналите')
+);
+
+register17.append(
+  numberSearch,
+  searchNotice,
+  followFilter,
+  mineButton,
+  $('reports')
+);
+
+main17.append(home17,register17,account17);
+
+const screens17 = {
+  home:[stats17,home17],
+  map:[$('mapSection')],
+  report:[$('submitSection')],
+  register:[register17],
+  profile:[$('profile'),account17],
+  notifications:[notificationsPanel],
+  statistics:[statisticsPanel],
+  admin:[adminPanel],
+  institution:[$('institutionPanel')]
+};
+
+let currentScreen17 = 'home';
+
+function hideScreens17() {
+  for (const group of Object.values(screens17)) {
+    for (const screen of group) {
+      if (screen) screen.style.display = 'none';
+    }
+  }
+}
+
+function openScreen17(name) {
+
+  if (['report','notifications','admin','institution']
+      .includes(name) && !user) {
+    name = 'profile';
+  }
+
+  if (name === 'admin' && adminLink.hidden) {
+    name = 'profile';
+  }
+
+  if (name === 'institution' &&
+      $('institutionLink').hidden) {
+    name = 'profile';
+  }
+
+  currentScreen17 = name;
+
+  hideScreens17();
+
+  for (const screen of screens17[name] || []) {
+    if (screen) screen.style.display = '';
+  }
+
+  for (const button of
+    mobileNav17.querySelectorAll('button')) {
+
+    button.classList.toggle(
+      'active',
+      button.dataset.screen === name
+    );
+  }
+
+  if (name === 'map') {
+    setTimeout(() => map.invalidateSize(),100);
+  }
+
+  if (name === 'register') render();
+
+  if (name === 'notifications') loadNotifications();
+
+  if (name === 'statistics') loadStatistics();
+
+  if (name === 'admin') loadAdmin();
+
+  if (name === 'institution') loadInstitution();
+
+  if (name === 'profile') buildAccount17();
+
+  window.scrollTo(0,0);
+}
+
+function screenButton17(label,target,root) {
+  const button = element('button',label);
+  button.type = 'button';
+  button.onclick = () => openScreen17(target);
+  root.append(button);
+  return button;
+}
+
+// Home screen
+
+home17.append(
+  element('h2','Добре дошли в ПЪТ КОНТРОЛ'),
+  element('p','Заедно за по-безопасни пътища.')
+);
+
+screenButton17('＋ Подай нов сигнал','report',home17);
+screenButton17('🗺 Виж картата','map',home17);
+screenButton17('📋 Регистър на сигналите','register',home17);
+screenButton17('📊 Статистика','statistics',home17);
+
+// Profile screen
+
+function buildAccount17() {
+  account17.replaceChildren();
+
+  account17.append(element('h2','Меню'));
+
+  if (user) {
+
+    screenButton17(
+      notificationLink.textContent,
+      'notifications',
+      account17
+    );
+
+    const myReports = element('button','Моите сигнали');
+
+    myReports.onclick = () => {
+      mineOnly = true;
+      followedOnly = false;
+      mineButton.textContent = 'Покажи всички сигнали';
+      followFilter.textContent =
+        'Покажи наблюдаваните сигнали';
+      openScreen17('register');
+    };
+
+    account17.append(myReports);
+
+    const watched = element('button','Наблюдавани сигнали');
+
+    watched.onclick = () => {
+      followedOnly = true;
+      mineOnly = false;
+      followFilter.textContent = 'Покажи всички сигнали';
+      mineButton.textContent = 'Покажи моите сигнали';
+      openScreen17('register');
+    };
+
+    account17.append(watched);
+
+    if (!adminLink.hidden) {
+      screenButton17(
+        '🛡 Администратор',
+        'admin',
+        account17
+      );
+    }
+
+    if (!$('institutionLink').hidden) {
+      screenButton17(
+        '🏛 Институционален панел',
+        'institution',
+        account17
+      );
+    }
+  }
+
+  screenButton17(
+    '📊 Статистика',
+    'statistics',
+    account17
+  );
+}
+
+// Permanent bottom menu
+
+const mobileNav17 = document.createElement('div');
+mobileNav17.id = 'mobileNav17';
+
+const tabs17 = [
+  ['⌂','Начало','home'],
+  ['🗺','Карта','map'],
+  ['⊕','Сигнал','report'],
+  ['☰','Регистър','register'],
+  ['♙','Профил','profile']
+];
+
+for (const [icon,label,target] of tabs17) {
+
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.dataset.screen = target;
+
+  button.append(
+    element('span',icon),
+    element('div',label)
+  );
+
+  button.onclick = () => openScreen17(target);
+
+  mobileNav17.append(button);
+}
+
+document.body.append(mobileNav17);
+
+// Map selection
+
+const backToReport17 = element(
+  'button','Продължи към сигнала'
+);
+
+backToReport17.type = 'button';
+
+backToReport17.onclick = () => {
+  openScreen17('report');
+};
+
+$('map').after(backToReport17);
+
+const chooseMap17 = $('submitSection')
+  .querySelector('a[href="#mapSection"]');
+
+if (chooseMap17) {
+  chooseMap17.onclick = e => {
+    e.preventDefault();
+    openScreen17('map');
+  };
+}
+
+// Show selected report on map
+
+$('reports').addEventListener('click',e => {
+  const button = e.target.closest('button');
+
+  if (button &&
+      button.textContent === 'Покажи на картата') {
+    openScreen17('map');
+  }
+});
+
+// Keep profile menu updated
+
+const profileObserver17 = new MutationObserver(() => {
+  if (currentScreen17 === 'profile') {
+    buildAccount17();
+  }
+});
+
+profileObserver17.observe(adminLink,{
+  attributes:true,
+  attributeFilter:['hidden']
+});
+
+profileObserver17.observe($('institutionLink'),{
+  attributes:true,
+  attributeFilter:['hidden']
+});
+
+profileObserver17.observe(notificationLink,{
+  childList:true
+});
+
+const sessionV16 = session;
+
+session = function(s) {
+  sessionV16(s);
+
+  if (!user &&
+      ['report','admin','institution','notifications']
+      .includes(currentScreen17)) {
+    openScreen17('profile');
+  }
+
+  if (currentScreen17 === 'profile') {
+    buildAccount17();
+  }
+};
+
+// Version
+
+document.title = 'ПЪТ КОНТРОЛ 1.7';
+
+document.querySelector('.brand div div').textContent =
+  'За по-безопасни пътища · 1.7';
+
+openScreen17('home');
 </script></body></html>
