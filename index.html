@@ -2933,4 +2933,89 @@ document.querySelector('.brand div div').textContent =
   'За по-безопасни пътища · 1.8';
 
 render();
+ // PWA installation - v1.9
+
+const manifest19 = document.createElement('link');
+manifest19.rel = 'manifest';
+manifest19.href = './manifest.json';
+document.head.append(manifest19);
+
+const theme19 = document.createElement('meta');
+theme19.name = 'theme-color';
+theme19.content = '#152333';
+document.head.append(theme19);
+
+const icon19 = document.createElement('link');
+icon19.rel = 'icon';
+icon19.href = './icon-192.png';
+document.head.append(icon19);
+
+const appleIcon19 = document.createElement('link');
+appleIcon19.rel = 'apple-touch-icon';
+appleIcon19.href = './icon-192.png';
+document.head.append(appleIcon19);
+
+let installPrompt19 = null;
+
+const installButton19 = element(
+  'button','⬇ Инсталирай ПЪТ КОНТРОЛ'
+);
+
+installButton19.type = 'button';
+installButton19.hidden = true;
+
+home17.append(installButton19);
+
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  installPrompt19 = e;
+  installButton19.hidden = false;
+});
+
+installButton19.onclick = async () => {
+  if (!installPrompt19) return;
+
+  try {
+    await installPrompt19.prompt();
+    await installPrompt19.userChoice;
+  } finally {
+    installPrompt19 = null;
+    installButton19.hidden = true;
+  }
+};
+
+window.addEventListener('appinstalled', () => {
+  installPrompt19 = null;
+  installButton19.hidden = true;
+});
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js')
+    .catch(e => console.error('PWA:',e));
+}
+
+const offlineNotice19 = element(
+  'p','Няма интернет връзка.'
+);
+
+offlineNotice19.style.cssText =
+  'background:#991b1b;color:white;padding:12px;text-align:center;margin:0';
+
+document.querySelector('header').after(
+  offlineNotice19
+);
+
+function updateConnection19() {
+  offlineNotice19.hidden = navigator.onLine;
+}
+
+window.addEventListener('online',updateConnection19);
+window.addEventListener('offline',updateConnection19);
+
+updateConnection19();
+
+document.title = 'ПЪТ КОНТРОЛ 1.9';
+
+document.querySelector('.brand div div').textContent =
+  'За по-безопасни пътища · 1.9';
 </script></body></html>
