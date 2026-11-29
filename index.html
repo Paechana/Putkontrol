@@ -2596,4 +2596,341 @@ document.title = 'ПЪТ КОНТРОЛ 1.7.1';
 
 document.querySelector('.brand div div').textContent =
   'За по-безопасни пътища · 1.7.1';
+ // Mobile interface optimization - v1.8
+
+const styleV18 = document.createElement('style');
+
+styleV18.textContent = `
+header {
+  padding:12px;
+}
+h1 {
+  font-size:22px;
+}
+#homeScreen17 {
+  padding:14px;
+}
+#homeScreen17 h2 {
+  font-size:19px;
+}
+#homeScreen17 button {
+  min-height:44px;
+  padding:10px;
+  font-size:15px;
+}
+#mobileNav17 button {
+  position:relative;
+}
+.navIcon18 {
+  display:block;
+  width:24px;
+  height:24px;
+  margin:0 auto 5px;
+}
+.noticeBadge18 {
+  position:absolute;
+  top:0;
+  right:15%;
+  background:#dc2626;
+  color:white;
+  border-radius:20px;
+  padding:3px 6px;
+  font-size:11px;
+}
+.reportCard18 {
+  padding:10px 12px;
+  background:#111c29;
+  border-radius:10px;
+  margin:8px 0;
+}
+.reportCard18 summary {
+  cursor:pointer;
+  padding:12px 4px;
+  font-weight:bold;
+  color:#f4b52c;
+}
+.reportCard18 article {
+  margin:0!important;
+  padding:4px!important;
+  border:0;
+}
+#pagination18 {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  margin-top:12px;
+}
+#pagination18 button {
+  width:auto;
+  font-size:14px;
+}
+#reportNotice18 {
+  white-space:pre-wrap;
+  padding:10px;
+  overflow-wrap:anywhere;
+}
+`;
+
+document.head.append(styleV18);
+
+// Unified navigation icons
+
+const icons18 = [
+  '<path d="M3 10l9-7 9 7v11H3z"/><path d="M9 21v-8h6v8"/>',
+  '<path d="M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2z"/><path d="M9 3v16M15 5v16"/>',
+  '<circle cx="12" cy="12" r="9"/><path d="M12 7v10M7 12h10"/>',
+  '<path d="M8 5h13M8 12h13M8 19h13M3 5h1M3 12h1M3 19h1"/>',
+  '<circle cx="12" cy="7" r="4"/><path d="M4 22v-3a8 8 0 0116 0v3z"/>'
+];
+
+const navButtons18 = [
+  ...mobileNav17.querySelectorAll('button')
+];
+
+navButtons18.forEach((button,index) => {
+  const icon = button.querySelector('span');
+
+  if (icon && icons18[index]) {
+    icon.innerHTML =
+      '<svg class="navIcon18" viewBox="0 0 24 24" '+
+      'fill="none" stroke="currentColor" '+
+      'stroke-width="1.8" stroke-linecap="round" '+
+      'stroke-linejoin="round">'+
+      icons18[index]+'</svg>';
+  }
+});
+
+// Notification badge
+
+const badge18 = element('div','0');
+
+badge18.className = 'noticeBadge18';
+badge18.hidden = true;
+
+const profileTab18 = mobileNav17.querySelector(
+  '[data-screen="profile"]'
+);
+
+profileTab18.append(badge18);
+
+function updateBadge18() {
+  const match = notificationLink.textContent.match(
+    /\((\d+)\)/
+  );
+
+  const count = match ? Number(match[1]) : 0;
+
+  badge18.textContent = count > 99 ? '99+' : count;
+  badge18.hidden = !user || count === 0;
+}
+
+const badgeObserver18 = new MutationObserver(
+  updateBadge18
+);
+
+badgeObserver18.observe(notificationLink,{
+  childList:true,
+  subtree:true,
+  attributes:true
+});
+
+updateBadge18();
+
+// Compact report cards and pagination
+
+let page18 = 0;
+const pageSize18 = 10;
+
+const pagination18 = document.createElement('div');
+pagination18.id = 'pagination18';
+
+$('reports').after(pagination18);
+
+function paginate18() {
+
+  const cards = [
+    ...$('reports').querySelectorAll('.reportCard18')
+  ];
+
+  const visible = cards.filter(card => {
+    const article = card.querySelector('article');
+    return article && !article.hidden;
+  });
+
+  const pages = Math.max(
+    1,Math.ceil(visible.length/pageSize18)
+  );
+
+  page18 = Math.max(0,Math.min(page18,pages-1));
+
+  for (const card of cards) {
+    const index = visible.indexOf(card);
+
+    card.hidden =
+      index < page18*pageSize18 ||
+      index >= (page18+1)*pageSize18;
+  }
+
+  pagination18.replaceChildren();
+
+  if (pages <= 1) return;
+
+  const prev = element('button','‹ Назад');
+  const next = element('button','Напред ›');
+
+  prev.disabled = page18 === 0;
+  next.disabled = page18 >= pages-1;
+
+  prev.onclick = () => {
+    page18--;
+    paginate18();
+    register17.scrollIntoView();
+  };
+
+  next.onclick = () => {
+    page18++;
+    paginate18();
+    register17.scrollIntoView();
+  };
+
+  pagination18.append(
+    prev,
+    element('small',(page18+1)+' / '+pages),
+    next
+  );
+}
+
+function compactReports18() {
+
+  const articles = [
+    ...$('reports').querySelectorAll('article')
+  ];
+
+  for (const article of articles) {
+
+    if (article.closest('.reportCard18')) continue;
+
+    const number =
+      article.querySelector('strong')?.textContent;
+
+    const r = allReports.find(
+      item => item.report_number === number
+    );
+
+    if (!r) continue;
+
+    const card = document.createElement('details');
+    card.className = 'reportCard18';
+
+    const summary = document.createElement('summary');
+
+    summary.append(
+      element('div',r.report_number),
+      element('small',
+        r.category+' · '+
+        (statuses[r.status] || r.status)+' · '+
+        (r.settlement || 'Неустановено място')
+      )
+    );
+
+    article.before(card);
+    card.append(summary,article);
+  }
+
+  paginate18();
+}
+
+const renderV17 = render;
+
+render = function() {
+  renderV17();
+  compactReports18();
+};
+
+const participationV17 = updateParticipation;
+
+updateParticipation = async function() {
+  await participationV17();
+  compactReports18();
+};
+
+numberSearch.oninput = () => {
+  page18 = 0;
+  render();
+};
+
+filterMunicipality.onchange = () => {
+  page18 = 0;
+  render();
+};
+
+$('filterStatus').onchange = () => {
+  page18 = 0;
+  render();
+};
+
+$('filterCategory').onchange = () => {
+  page18 = 0;
+  render();
+};
+
+// Visible submission messages
+
+const reportNotice18 = element('p','');
+
+reportNotice18.id = 'reportNotice18';
+reportNotice18.setAttribute('role','status');
+
+$('send').after(reportNotice18);
+
+const submitV18 = $('reportForm').onsubmit;
+
+$('reportForm').onsubmit = async e => {
+
+  reportNotice18.style.color = '#f4b52c';
+  reportNotice18.textContent = 'Обработка...';
+
+  const previous = $('notice').textContent;
+
+  try {
+    await submitV18(e);
+
+    const message = $('notice').textContent;
+
+    if (message === previous) {
+      reportNotice18.textContent =
+        'Няма потвърждение за нов запис.';
+      return;
+    }
+
+    reportNotice18.textContent = message;
+
+    reportNotice18.style.color =
+      message.startsWith('Грешка')
+      ? '#f87171'
+      : '#4ade80';
+
+  } catch(e) {
+    reportNotice18.style.color = '#f87171';
+    reportNotice18.textContent = 'Грешка: '+e.message;
+  }
+};
+
+// Profile badge after session change
+
+const sessionV17 = session;
+
+session = function(s) {
+  sessionV17(s);
+  page18 = 0;
+  updateBadge18();
+};
+
+document.title = 'ПЪТ КОНТРОЛ 1.8';
+
+document.querySelector('.brand div div').textContent =
+  'За по-безопасни пътища · 1.8';
+
+render();
 </script></body></html>
