@@ -1385,4 +1385,356 @@ document.querySelector('.brand div div').textContent =
   'За по-безопасни пътища · 1.4';
 
 loadAdmin();
+ // Citizen participation and tracking - v1.5
+
+historyLabels.forwarded =
+  'Администраторът е отбелязал сигнала като изпратен';
+
+historyLabels.reference_received =
+  'Въведен официален входящ номер';
+
+let followedOnly = false;
+
+const followFilter = element('button',
+  'Покажи наблюдаваните сигнали');
+
+$('reports').before(followFilter);
+
+const renderV14 = render;
+
+let participationEpoch = 0;
+
+render = function () {
+  renderV14();
+  updateParticipation();
+};
+
+async function updateParticipation() {
+  const epoch = ++participationEpoch;
+  const uid = user?.id;
+
+  followFilter.hidden = !uid;
+
+  let confirmed = new Set();
+  let followed = new Set();
+
+  if (uid) {
+    const [c,f] = await Promise.all([
+      db.from('report_confirmations').select('report_id'),
+      db.from('report_followers').select('report_id')
+    ]);
+
+    if (epoch !== participationEpoch ||
+        user?.id !== uid) return;
+
+    if (c.error || f.error) {
+      err(c.error || f.error);
+      return;
+    }
+
+    confirmed = new Set(
+      c.data.map(x => x.report_id)
+    );
+
+    followed = new Set(
+      f.data.map(x => x.report_id)
+    );
+  }
+
+  for (const article of
+    $('reports').querySelectorAll('article')) {
+
+    const number =
+      article.querySelector('strong')?.textContent;
+
+    const r = allReports.find(
+      x => x.report_number === number
+    );
+
+    if (!r) continue;
+
+    article.hidden =
+      !!uid && followedOnly && !followed.has(r.id);
+
+    if (article.dataset.participationAdded) continue;
+
+    article.dataset.participationAdded = 'true';
+
+    const count = element('p',
+      'Потвърждения: ...');
+
+    article.append(count);
+
+    db.rpc('confirmation_count', {
+      p_report_id: r.id
+    }).then(({data,error}) => {
+      count.textContent = error
+        ? 'Броят не е достъпен'
+        : 'Потвърждения: ' + data;
+    });
+
+    if (!uid) continue;
+
+    function actionButton(table, active, yes, no) {
+      const button = element('button',
+        active ? yes : no);
+
+      button.type = 'button';
+
+      button.onclick = async () => {
+        if (user?.id !== uid) return;
+
+        button.disabled = true;
+
+        try {
+          const result = active
+            ? await db.from(table)
+                .delete()
+                .eq('report_id', r.id)
+                .eq('user_id', uid)
+            : await db.from(table)
+                .insert({report_id:r.id});
+
+          if (result.error) throw result.error;
+
+          render();
+
+        } catch(e) {
+          err(e);
+          button.textContent = 'Грешка: ' + e.message;
+        } finally {
+          button.disabled = false;
+        }
+      };
+
+      article.append(button);
+    }
+
+    if (r.status !== 'resolved' &&
+        r.user_id !== uid) {
+
+      actionButton(
+        'report_confirmations',
+        confirmed.has(r.id),
+        'Отмени потвърждението',
+        'Потвърждавам проблема'
+      );
+    }
+
+    actionButton(
+      'report_followers',
+      followed.has(r.id),
+      'Спри наблюдението',
+      'Следи този сигнал'
+    );
+  }
+}
+
+followFilter.onclick = () => {
+  followedOnly = !followedOnly;
+
+  followFilter.textContent = followedOnly
+    ? 'Покажи всички сигнали'
+    : 'Покажи наблюдаваните сигнали';
+
+  render();
+};
+
+// Duplicate warning
+
+const submitV12 = $('reportForm').onsubmit;
+
+function distanceMeters(a,b,c,d) {
+  const rad = Math.PI / 180;
+
+  const h =
+    Math.sin((c-a)*rad/2)**2 +
+    Math.cos(a*rad)*Math.cos(c*rad)*
+    Math.sin((d-b)*rad/2)**2;
+
+  return 6371000 * 2 *
+    Math.asin(Math.sqrt(Math.min(1,h)));
+}
+
+$('reportForm').onsubmit = async e => {
+  e.preventDefault();
+
+  if (!user || !$('reportForm').reportValidity()) {
+    return;
+  }
+
+  const a = Number($('lat').value);
+  const b = Number($('lon').value);
+
+  const duplicate = allReports.find(r =>
+    r.status !== 'resolved' &&
+    r.category === $('category').value &&
+    distanceMeters(
+      a,b,Number(r.latitude),Number(r.longitude)
+    ) <= 50
+  );
+
+  if (duplicate) {
+    if (!confirm(
+      'В радиус от 50 метра има подобен сигнал: ' +
+      duplicate.report_number +
+      '. Сигурен ли си, че искаш да подадеш нов?'
+    )) return;
+  }
+
+  await submitV12(e);
+};
+
+// Administrative forwarding
+
+const loadAdminV14 = loadAdmin;
+
+loadAdmin = async function() {
+  await loadAdminV14();
+
+  if (adminPanel.hidden || !user) return;
+
+  for (const article of
+    adminReports.querySelectorAll('article')) {
+
+    if (article.dataset.forwardAdded) continue;
+
+    const number =
+      article.querySelector('h3')?.textContent;
+
+    const r = allReports.find(
+      x => x.report_number === number
+    );
+
+    if (!r || !r.institution_id) continue;
+
+    article.dataset.forwardAdded = 'true';
+
+    article.append(element('p',
+      'Насочване: ' + ({
+        pending:'Очаква определяне',
+        identified:'Определена институция',
+        forwarded:'Изпратен',
+        confirmed:'Получаването е потвърдено'
+      }[r.routing_status] || r.routing_status)
+    ));
+
+    if (r.routing_status === 'identified' &&
+        r.status !== 'resolved') {
+
+      const forward = element('button',
+        'Отбележи като изпратен');
+
+      forward.onclick = async () => {
+        if (!confirm(
+          'Потвърждаваш ли, че сигналът действително е изпратен до институцията?'
+        )) return;
+
+        forward.disabled = true;
+
+        try {
+          const {error} = await db.rpc(
+            'admin_mark_forwarded',
+            {p_report_id:r.id}
+          );
+
+          if (error) throw error;
+
+          await load();
+          await loadAdmin();
+
+          adminNotice.textContent =
+            'Изпращането е отбелязано.';
+
+        } catch(e) {
+          adminNotice.textContent =
+            'Грешка: ' + e.message;
+        } finally {
+          forward.disabled = false;
+        }
+      };
+
+      article.append(forward);
+    }
+
+    if (['forwarded','confirmed']
+        .includes(r.routing_status)) {
+
+      const ref = document.createElement('input');
+
+      ref.placeholder = 'Официален входящ номер';
+      ref.maxLength = 100;
+      ref.value = r.reference_number || '';
+
+      const save = element('button',
+        'Запази входящия номер');
+
+      save.onclick = async () => {
+        if (!ref.value.trim()) return;
+
+        if (!confirm(
+          'Потвърждаваш ли, че номерът е получен от институцията?'
+        )) return;
+
+        save.disabled = true;
+
+        try {
+          const {error} = await db.rpc(
+            'admin_reference_number',{
+              p_report_id:r.id,
+              p_reference:ref.value.trim()
+            }
+          );
+
+          if (error) throw error;
+
+          await load();
+          await loadAdmin();
+
+          adminNotice.textContent =
+            'Входящият номер е записан.';
+
+        } catch(e) {
+          adminNotice.textContent =
+            'Грешка: ' + e.message;
+        } finally {
+          save.disabled = false;
+        }
+      };
+
+      article.append(ref,save);
+    }
+  }
+};
+
+const sessionV14 = session;
+
+session = function(s) {
+  participationEpoch++;
+  followedOnly = false;
+
+  followFilter.textContent =
+    'Покажи наблюдаваните сигнали';
+
+  sessionV14(s);
+  followFilter.hidden = !user;
+  setTimeout(render,0);
+};
+
+adminRefresh.onclick = loadAdmin;
+adminLink.onclick = loadAdmin;
+
+numberSearch.oninput = render;
+filterMunicipality.onchange = render;
+$('filterStatus').onchange = render;
+$('filterCategory').onchange = render;
+$('refresh').onclick = load;
+
+document.title = 'ПЪТ КОНТРОЛ 1.5';
+
+document.querySelector('.brand div div').textContent =
+  'За по-безопасни пътища · 1.5';
+
+render();
+loadAdmin();
 </script></body></html>
