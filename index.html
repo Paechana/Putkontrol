@@ -328,4 +328,99 @@ $('lookupAddress').onclick = async () => {
 document.title = 'ПЪТ КОНТРОЛ 0.8';
 document.querySelector('.brand div div').textContent =
   'За по-безопасни пътища · 0.8';
+ // Geographic filters - v0.9
+const filterRegion = document.createElement('select');
+const filterMunicipality = document.createElement('select');
+
+filterRegion.id = 'filterRegion';
+filterMunicipality.id = 'filterMunicipality';
+
+filterRegion.setAttribute('aria-label', 'Област');
+filterMunicipality.setAttribute('aria-label', 'Община');
+
+filterRegion.add(new Option('Всички области', ''));
+filterMunicipality.add(new Option('Всички общини', ''));
+filterMunicipality.disabled = true;
+
+document.querySelector('.filters').prepend(
+  filterRegion, filterMunicipality
+);
+
+let filterEpoch = 0;
+
+async function loadFilterRegions() {
+  const rows = await geoLoad('regions', 'code,name');
+  for (const row of rows) {
+    const o = new Option(row.name, row.code);
+    filterRegion.add(o);
+  }
+}
+
+const originalRender = render;
+
+render = function () {
+  const originalReports = allReports;
+  const region = geoNormalize(
+    filterRegion.selectedOptions[0]?.text
+  );
+  const municipality = geoNormalize(
+    filterMunicipality.selectedOptions[0]?.text
+  );
+
+  try {
+    allReports = originalReports.filter(r =>
+      (!filterRegion.value ||
+        geoNormalize(r.region) === region) &&
+      (!filterMunicipality.value ||
+        geoNormalize(r.municipality) === municipality)
+    );
+    originalRender();
+  } finally {
+    allReports = originalReports;
+  }
+};
+
+filterRegion.onchange = async () => {
+  const epoch = ++filterEpoch;
+
+  filterMunicipality.replaceChildren(
+    new Option('Всички общини', '')
+  );
+  filterMunicipality.disabled = true;
+  render();
+
+  if (!filterRegion.value) return;
+
+  try {
+    const rows = await geoLoad(
+      'municipalities', 'code,name',
+      'region_code', filterRegion.value
+    );
+
+    if (epoch !== filterEpoch) return;
+
+    for (const row of rows) {
+      filterMunicipality.add(
+        new Option(row.name, row.code)
+      );
+    }
+
+    filterMunicipality.disabled = !rows.length;
+  } catch (e) {
+    err(e);
+  }
+};
+
+filterMunicipality.onchange = render;
+$('filterStatus').onchange = render;
+$('filterCategory').onchange = render;
+
+loadFilterRegions().catch(err);
+
+document.title = 'ПЪТ КОНТРОЛ 0.9';
+document.querySelector('.brand div div').textContent =
+  'За по-безопасни пътища · 0.9';
+
+document.querySelector('.stats + small').textContent =
+  'Статистика за избраната територия от последните до 500 сигнала.';
 </script></body></html>
