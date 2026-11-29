@@ -2524,4 +2524,76 @@ document.querySelector('.brand div div').textContent =
   'За по-безопасни пътища · 1.7';
 
 openScreen17('home');
+ // Refresh correction - v1.7.1
+
+const refreshButton171 = $('refresh');
+
+const refreshNotice171 = element('p','');
+
+refreshNotice171.setAttribute('role','status');
+
+refreshNotice171.style.cssText =
+  'padding:10px;font-size:14px;border-radius:8px;';
+
+refreshButton171.after(refreshNotice171);
+
+refreshButton171.onclick = async () => {
+
+  refreshButton171.disabled = true;
+  refreshButton171.textContent = 'Обновяване...';
+
+  refreshNotice171.style.color = '#f4b52c';
+  refreshNotice171.textContent =
+    'Зареждане на актуалните сигнали...';
+
+  try {
+
+    const {data,error} = await db
+      .from('reports')
+      .select('*')
+      .order('created_at',{ascending:false})
+      .limit(500);
+
+    if (error) throw error;
+
+    allReports = data;
+
+    render();
+
+    map.invalidateSize();
+
+    const time = new Date().toLocaleTimeString(
+      'bg-BG',
+      {hour:'2-digit',minute:'2-digit'}
+    );
+
+    refreshNotice171.style.color = '#4ade80';
+
+    refreshNotice171.textContent =
+      '✓ Сигналите са обновени успешно.' +
+      '\nЗаредени сигнали: '+data.length +
+      '\nПоследно обновяване: '+time+' ч.';
+
+    refreshNotice171.style.whiteSpace = 'pre-line';
+
+  } catch(e) {
+
+    refreshNotice171.style.color = '#f87171';
+
+    refreshNotice171.textContent =
+      'Грешка при обновяването: '+e.message;
+
+  } finally {
+
+    refreshButton171.disabled = false;
+    refreshButton171.textContent =
+      '↻ Обнови сигналите';
+
+  }
+};
+
+document.title = 'ПЪТ КОНТРОЛ 1.7.1';
+
+document.querySelector('.brand div div').textContent =
+  'За по-безопасни пътища · 1.7.1';
 </script></body></html>
