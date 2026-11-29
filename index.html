@@ -1165,4 +1165,224 @@ document.querySelector('.brand div div').textContent =
   'За по-безопасни пътища · 1.3';
 
 loadAdmin();
+ // Administration and email - v1.4
+
+const styleV14 = document.createElement('style');
+
+styleV14.textContent = `
+nav {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:8px;
+}
+nav a {
+  overflow-wrap:anywhere;
+  min-width:0;
+}
+#adminPanel select {
+  max-width:100%;
+}
+#adminPanel textarea {
+  min-height:220px;
+}
+@media(min-width:700px){
+  nav {
+    grid-template-columns:repeat(5,minmax(0,1fr));
+  }
+}
+`;
+
+document.head.append(styleV14);
+
+const adminSearch = document.createElement('input');
+adminSearch.type = 'search';
+adminSearch.placeholder = 'Търси сигнал, номер или община';
+
+const adminStatus = document.createElement('select');
+adminStatus.add(new Option('Всички статуси',''));
+
+for (const [value,label] of Object.entries(statuses)) {
+  adminStatus.add(new Option(label,value));
+}
+
+adminRefresh.after(adminSearch,adminStatus);
+
+function filterAdminReports() {
+  const q = adminSearch.value.trim().toLowerCase();
+
+  for (const article of adminReports.querySelectorAll('article')) {
+    const text = article.textContent.toLowerCase();
+
+    article.hidden =
+      !text.includes(q) ||
+      (adminStatus.value &&
+       !text.includes(
+         ('Статус: '+statuses[adminStatus.value])
+         .toLowerCase()
+       ));
+  }
+}
+
+adminSearch.oninput = filterAdminReports;
+adminStatus.onchange = filterAdminReports;
+
+function prepareOfficialReport(r) {
+  return [
+    'ДО КОМПЕТЕНТНАТА ИНСТИТУЦИЯ',
+    '',
+    'СИГНАЛ ЗА ПЪТНА НЕРЕДНОСТ',
+    '',
+    'Регистрационен номер: '+r.report_number,
+    'Категория: '+r.category,
+    'Описание: '+(r.description || 'Няма описание'),
+    'Област: '+(r.region || 'Неустановена'),
+    'Община: '+(r.municipality || 'Неустановена'),
+    'Населено място: '+(r.settlement || ''),
+    'Адрес: '+(r.street_address || ''),
+    'Номер на пътя: '+(r.road_number || ''),
+    'Координати: '+r.latitude+', '+r.longitude,
+    '',
+    'Карта:',
+    'https://www.google.com/maps?q='+
+      r.latitude+','+r.longitude,
+    '',
+    'Моля за проверка на описаната нередност,',
+    'определяне на компетентния орган и',
+    'предоставяне на информация за предприетите действия.',
+    '',
+    'Моля да посочите официален входящ номер',
+    'при регистриране на сигнала.',
+    '',
+    'Платформа ПЪТ КОНТРОЛ',
+    site
+  ].join('\n');
+}
+
+const loadAdminV13 = loadAdmin;
+
+loadAdmin = async function() {
+  await loadAdminV13();
+
+  if (adminPanel.hidden || !user) return;
+
+  const epoch = adminEpoch;
+
+  for (const article of adminReports.querySelectorAll('article')) {
+
+    const number = article.querySelector('h3')?.textContent;
+    const r = allReports.find(x => x.report_number === number);
+
+    if (!r || article.dataset.emailAdded) continue;
+
+    article.dataset.emailAdded = 'true';
+
+    const prepare = element('button','Подготви официален сигнал');
+    prepare.type = 'button';
+
+    const emailBox = document.createElement('div');
+    emailBox.hidden = true;
+
+    prepare.onclick = async () => {
+      if (!emailBox.hidden) {
+        emailBox.hidden = true;
+        return;
+      }
+
+      emailBox.hidden = false;
+      emailBox.replaceChildren();
+
+      if (!r.institution_id) {
+        emailBox.textContent =
+          'Първо възложи сигнала на институция.';
+        return;
+      }
+
+      try {
+        const {data,error} = await db
+          .from('institutions')
+          .select('name,email,website,contacts_verified_at')
+          .eq('id',r.institution_id)
+          .single();
+
+        if (error) throw error;
+        if (epoch !== adminEpoch) return;
+
+        emailBox.append(
+          element('h3',data.name),
+          element('p','Имейл: '+(data.email || 'Липсва'))
+        );
+
+        const body = document.createElement('textarea');
+        body.value = prepareOfficialReport(r);
+
+        emailBox.append(body);
+
+        const copy = element('button','Копирай текста');
+        copy.type = 'button';
+
+        copy.onclick = async () => {
+          try {
+            await navigator.clipboard.writeText(body.value);
+            copy.textContent = 'Копирано!';
+          } catch(e) {
+            body.focus();
+            body.select();
+          }
+        };
+
+        emailBox.append(copy);
+
+        const email = String(data.email || '').trim();
+
+        if (data.contacts_verified_at &&
+            /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(email)) {
+
+          const sendMail = element('button','Отвори имейл за изпращане');
+          sendMail.type = 'button';
+
+          sendMail.onclick = () => {
+            if (!confirm(
+              'Провери сигнала и адресата. Да отворим ли имейла?'
+            )) return;
+
+            const subject = 'Пътен сигнал '+r.report_number;
+
+            window.location.href =
+              'mailto:'+email+
+              '?subject='+encodeURIComponent(subject)+
+              '&body='+encodeURIComponent(body.value);
+          };
+
+          emailBox.append(sendMail);
+
+        } else {
+          emailBox.append(element('p',
+            'Няма проверен имейл за изпращане.'
+          ));
+        }
+
+        emailBox.append(element('small',
+          'Отварянето на имейл не доказва изпращане или получаване на сигнала.'
+        ));
+
+      } catch(e) {
+        emailBox.textContent = 'Грешка: '+e.message;
+      }
+    };
+
+    article.append(prepare,emailBox);
+  }
+
+  filterAdminReports();
+};
+
+adminRefresh.onclick = loadAdmin;
+adminLink.onclick = loadAdmin;
+
+document.title = 'ПЪТ КОНТРОЛ 1.4';
+
+document.querySelector('.brand div div').textContent =
+  'За по-безопасни пътища · 1.4';
+
+loadAdmin();
 </script></body></html>
