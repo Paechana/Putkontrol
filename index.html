@@ -437,4 +437,116 @@ mobileStyle.textContent = `
   }
 }`;
 document.head.append(mobileStyle);
+ // Report numbers - v1.0
+const numberSearch = document.createElement('input');
+numberSearch.type = 'search';
+numberSearch.placeholder = 'Търси по номер на сигнал';
+numberSearch.setAttribute('aria-label', 'Регистрационен номер');
+
+document.querySelector('.filters').before(numberSearch);
+
+const searchNotice = document.createElement('p');
+numberSearch.after(searchNotice);
+
+const renderV09 = render;
+
+function showReportNumber(article, number) {
+  if (!number) return;
+
+  const label = element('strong', number);
+  label.style.color = '#f4b52c';
+
+  const copy = element('button', 'Копирай номера');
+  copy.type = 'button';
+
+  copy.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(number);
+      copy.textContent = 'Копирано!';
+    } catch (e) {
+      msg('Регистрационен номер: ' + number);
+    }
+  };
+
+  article.prepend(label, copy);
+}
+
+render = function () {
+  const saved = allReports;
+  const query = numberSearch.value.trim().toUpperCase();
+
+  try {
+    allReports = saved.filter(r =>
+      !query ||
+      String(r.report_number || '')
+        .toUpperCase().includes(query)
+    );
+
+    renderV09();
+
+    const visible = allReports.filter(r =>
+      (!filterRegion.value ||
+        geoNormalize(r.region) ===
+        geoNormalize(filterRegion.selectedOptions[0]?.text)) &&
+      (!filterMunicipality.value ||
+        geoNormalize(r.municipality) ===
+        geoNormalize(filterMunicipality.selectedOptions[0]?.text)) &&
+      (!$('filterStatus').value ||
+        r.status === $('filterStatus').value) &&
+      (!$('filterCategory').value ||
+        r.category === $('filterCategory').value)
+    );
+
+    const articles = $('reports').querySelectorAll('article');
+
+    articles.forEach((article, i) => {
+      showReportNumber(article, visible[i]?.report_number);
+    });
+
+    searchNotice.textContent = query
+      ? 'Намерени сигнали: ' + visible.length
+      : '';
+
+  } finally {
+    allReports = saved;
+  }
+};
+
+numberSearch.oninput = render;
+
+filterMunicipality.onchange = render;
+$('filterStatus').onchange = render;
+$('filterCategory').onchange = render;
+
+const institutionV09 = loadInstitution;
+
+loadInstitution = async function () {
+  await institutionV09();
+
+  const articles =
+    $('institutionReports').querySelectorAll('article');
+
+  for (const article of articles) {
+    if (article.dataset.numberAdded) continue;
+
+    const form = article.querySelector('form');
+    if (!form) continue;
+
+    const button = element('button', 'Покажи номера');
+    button.type = 'button';
+
+    button.onclick = () => {
+      msg('Потърси сигнала в публичния регистър.');
+    };
+
+    article.prepend(button);
+    article.dataset.numberAdded = 'true';
+  }
+};
+
+document.title = 'ПЪТ КОНТРОЛ 1.0';
+document.querySelector('.brand div div').textContent =
+  'За по-безопасни пътища · 1.0';
+
+render();
 </script></body></html>
