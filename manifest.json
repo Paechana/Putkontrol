@@ -1,0 +1,25 @@
+{
+  "id": "/Putkontrol/",
+  "name": "ПЪТ КОНТРОЛ",
+  "short_name": "ПЪТ КОНТРОЛ",
+  "description": "Заедно за по-безопасни пътища",
+  "lang": "bg",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#101923",
+  "theme_color": "#152333",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
