@@ -549,4 +549,153 @@ document.querySelector('.brand div div').textContent =
   'За по-безопасни пътища · 1.0';
 
 render();
+ // Institution routing - v1.1
+const roadLabel = element('label', 'Вид на пътя');
+const roadType = document.createElement('select');
+
+roadType.id = 'roadType';
+
+roadType.add(new Option('Не знам', 'unknown'));
+roadType.add(new Option('Общински път / улица', 'municipal'));
+roadType.add(new Option('Републикански път', 'national'));
+
+roadLabel.append(roadType);
+$('routingHint').before(roadLabel);
+
+const institutionBox = document.createElement('div');
+institutionBox.style.cssText =
+  'background:#111c29;padding:14px;border-radius:10px;margin:10px 0';
+
+$('routingHint').after(institutionBox);
+
+let routingEpoch = 0;
+
+async function suggestInstitution() {
+  const epoch = ++routingEpoch;
+
+  institutionBox.replaceChildren();
+
+  const regionCode = geoSelect.region.value;
+  const municipalityCode = geoSelect.municipality.value;
+
+  if (roadType.value === 'unknown') {
+    institutionBox.textContent =
+      'Компетентността предстои да бъде уточнена.';
+    return;
+  }
+
+  if (!regionCode || !municipalityCode) {
+    institutionBox.textContent =
+      'Първо избери област и община.';
+    return;
+  }
+
+  institutionBox.textContent = 'Проверка на институцията...';
+
+  try {
+    let q = db.from('institutions')
+      .select('name,email,phone,website,address,contacts_verified_at')
+      .not('contacts_verified_at', 'is', null);
+
+    if (roadType.value === 'municipal') {
+      q = q.eq('institution_type', 'municipality')
+        .eq('municipality_code', municipalityCode);
+    } else {
+      q = q.eq('institution_type', 'road_agency')
+        .eq('region_code', regionCode);
+    }
+
+    const {data, error} = await q;
+
+    if (epoch !== routingEpoch) return;
+    if (error) throw error;
+
+    institutionBox.replaceChildren();
+
+    if (data.length !== 1) {
+      institutionBox.textContent =
+        'Няма еднозначно установена институция с проверени контакти.';
+      return;
+    }
+
+    const i = data[0];
+
+    institutionBox.append(
+      element('small', 'Предложен адресат')
+    );
+
+    const title = element('h3', i.name);
+    title.style.color = '#f4b52c';
+    institutionBox.append(title);
+
+    if (i.phone) {
+      institutionBox.append(
+        element('p', 'Телефон: ' + i.phone)
+      );
+    }
+
+    if (i.email) {
+      institutionBox.append(
+        element('p', 'Имейл: ' + i.email)
+      );
+    }
+
+    if (i.address) {
+      institutionBox.append(
+        element('p', 'Адрес: ' + i.address)
+      );
+    }
+
+    if (i.website) {
+      const url = new URL(i.website);
+      if (url.protocol === 'https:') {
+        const link = element('a', 'Официален сайт');
+        link.href = url.href;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.style.color = '#f4b52c';
+        institutionBox.append(link);
+      }
+    }
+
+    institutionBox.append(element('p',
+      'Предложението не е официално потвърждение на компетентността. Сигналът не се изпраща автоматично.'
+    ));
+
+  } catch (e) {
+    if (epoch === routingEpoch) {
+      institutionBox.textContent =
+        'Грешка при проверката: ' + e.message;
+    }
+  }
+}
+
+roadType.onchange = suggestInstitution;
+
+const routingV10 = routingHint;
+
+routingHint = function () {
+  routingV10();
+  suggestInstitution();
+};
+
+const clearV10 = clearAddress;
+
+clearAddress = function () {
+  clearV10();
+  routingEpoch++;
+  roadType.value = 'unknown';
+  institutionBox.replaceChildren();
+};
+
+$('reportForm').addEventListener('reset', () => {
+  routingEpoch++;
+  institutionBox.replaceChildren();
+});
+
+document.title = 'ПЪТ КОНТРОЛ 1.1';
+document.querySelector('.brand div div').textContent =
+  'За по-безопасни пътища · 1.1';
+
+suggestInstitution();
 </script></body></html>
