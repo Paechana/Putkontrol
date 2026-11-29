@@ -698,4 +698,262 @@ document.querySelector('.brand div div').textContent =
   'За по-безопасни пътища · 1.1';
 
 suggestInstitution();
+ // Report management - v1.2
+
+async function getSuggestedInstitution() {
+  const type = roadType.value;
+  if (type === 'unknown') return null;
+
+  const region = geoSelect.region.value;
+  const municipality = geoSelect.municipality.value;
+
+  if (!region || !municipality) return null;
+
+  let q = db.from('institutions')
+    .select('id')
+    .not('contacts_verified_at', 'is', null);
+
+  if (type === 'municipal') {
+    q = q.eq('institution_type', 'municipality')
+      .eq('municipality_code', municipality);
+  } else {
+    q = q.eq('institution_type', 'road_agency')
+      .eq('region_code', region);
+  }
+
+  const {data, error} = await q;
+  if (error) throw error;
+
+  return data.length === 1 ? data[0].id : null;
+}
+
+$('reportForm').onsubmit = async e => {
+  e.preventDefault();
+
+  if (!user) return msg('Влез в профила си.');
+
+  $('send').disabled = true;
+  addressEpoch++;
+  routingEpoch++;
+  $('lookupAddress').disabled = true;
+
+  let path = null;
+
+  try {
+    const report = {
+      category: $('category').value,
+      description: $('description').value.trim(),
+      latitude: Number($('lat').value),
+      longitude: Number($('lon').value),
+      road_type: roadType.value,
+      ...Object.fromEntries(
+        addressFields.map(k => [
+          k, $(k).value.trim() || null
+        ])
+      )
+    };
+
+    report.suggested_institution_id =
+      await getSuggestedInstitution();
+
+    const f = $('photo').files[0];
+
+    if (f) {
+      if (
+        !['image/jpeg','image/png','image/webp']
+          .includes(f.type) ||
+        f.size > 5 * 1024 * 1024
+      ) {
+        throw Error('Избери снимка до 5 MB.');
+      }
+
+      const bitmap = await createImageBitmap(f);
+      const canvas = document.createElement('canvas');
+
+      const scale = Math.min(
+        1, 1600 / Math.max(bitmap.width, bitmap.height)
+      );
+
+      canvas.width = Math.round(bitmap.width * scale);
+      canvas.height = Math.round(bitmap.height * scale);
+
+      canvas.getContext('2d').drawImage(
+        bitmap, 0, 0, canvas.width, canvas.height
+      );
+
+      bitmap.close();
+
+      const blob = await new Promise(resolve =>
+        canvas.toBlob(resolve, 'image/jpeg', .85)
+      );
+
+      if (!blob) throw Error('Грешка при снимката.');
+
+      path = user.id + '/' + crypto.randomUUID() + '.jpg';
+
+      const {error} = await db.storage
+        .from('report-photos')
+        .upload(path, blob, {
+          contentType: 'image/jpeg'
+        });
+
+      if (error) throw error;
+    }
+
+    report.photo_url = path;
+
+    const {error} = await db.from('reports')
+      .insert(report);
+
+    if (error) throw error;
+
+    msg('Сигналът е регистриран успешно.');
+    $('reportForm').reset();
+    clearAddress();
+
+    if (picked) {
+      picked.remove();
+      picked = null;
+    }
+
+    await load();
+
+  } catch (e) {
+    err(e);
+  } finally {
+    $('send').disabled = false;
+    $('lookupAddress').disabled = false;
+  }
+};
+
+// History and deadlines
+
+const renderV11 = render;
+
+const historyLabels = {
+  created: 'Сигналът е регистриран',
+  status_changed: 'Промяна на статуса'
+};
+
+render = function () {
+  renderV11();
+
+  const articles =
+    $('reports').querySelectorAll('article');
+
+  for (const article of articles) {
+    const number =
+      article.querySelector('strong')?.textContent;
+
+    const report = allReports.find(
+      r => r.report_number === number
+    );
+
+    if (!report) continue;
+
+    if (report.deadline &&
+        report.status !== 'resolved') {
+
+      const remaining =
+        new Date(report.deadline).getTime() - Date.now();
+
+      const overdue = remaining < 0;
+
+      const days = Math.ceil(
+        Math.abs(remaining) / 86400000
+      );
+
+      const deadlineTag = element('p',
+        overdue
+          ? 'ПРОСРОЧЕН СИГНАЛ · ' + days + ' дни'
+          : 'Оставащ срок: до ' + days + ' дни'
+      );
+
+      deadlineTag.style.cssText =
+        'padding:10px;border-radius:8px;font-weight:bold;';
+
+      deadlineTag.style.background =
+        overdue ? '#991b1b' : '#14532d';
+
+      deadlineTag.style.color = '#ffffff';
+
+      article.append(deadlineTag);
+    }
+
+    const roadNames = {
+      municipal: 'Общински път / улица',
+      national: 'Републикански път',
+      unknown: 'Неустановен'
+    };
+
+    article.append(element('p',
+      'Вид на пътя: ' +
+      (roadNames[report.road_type] || 'Неустановен')
+    ));
+
+    const historyButton =
+      element('button', 'История на сигнала');
+
+    historyButton.type = 'button';
+
+    const historyBox = document.createElement('div');
+    historyBox.hidden = true;
+
+    historyButton.onclick = async () => {
+      if (!historyBox.hidden) {
+        historyBox.hidden = true;
+        return;
+      }
+
+      historyBox.hidden = false;
+      historyBox.textContent = 'Зареждане...';
+
+      try {
+        const {data, error} = await db
+          .from('report_history')
+          .select('event_type,old_status,new_status,created_at')
+          .eq('report_id', report.id)
+          .order('created_at');
+
+        if (error) throw error;
+
+        historyBox.replaceChildren();
+
+        if (!data.length) {
+          historyBox.textContent =
+            'Няма достъпна записана история.';
+        }
+
+        for (const h of data) {
+          historyBox.append(element('p',
+            new Date(h.created_at)
+              .toLocaleString('bg-BG') +
+            ' · ' +
+            (historyLabels[h.event_type] || h.event_type) +
+            ' · ' +
+            (statuses[h.new_status] || h.new_status || '')
+          ));
+        }
+
+      } catch (e) {
+        historyBox.textContent =
+          'Историята не е достъпна: ' + e.message;
+      }
+    };
+
+    article.append(historyButton, historyBox);
+  }
+};
+
+numberSearch.oninput = render;
+filterMunicipality.onchange = render;
+$('filterStatus').onchange = render;
+$('filterCategory').onchange = render;
+
+document.title = 'ПЪТ КОНТРОЛ 1.2';
+
+document.querySelector('.brand div div').textContent =
+  'За по-безопасни пътища · 1.2';
+
+render();
 </script></body></html>
