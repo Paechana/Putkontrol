@@ -1737,4 +1737,424 @@ document.querySelector('.brand div div').textContent =
 
 render();
 loadAdmin();
+ // Notifications and statistics - v1.6
+
+const styleV16 = document.createElement('style');
+
+styleV16.textContent = `
+#notificationsPanel article {
+  padding:12px;
+  margin:8px 0;
+  border-radius:8px;
+  background:#111c29;
+}
+#statisticsPanel article {
+  background:#111c29;
+  padding:14px;
+  margin:10px 0;
+  border-radius:10px;
+}
+.statProgress {
+  height:8px;
+  background:#344252;
+  border-radius:8px;
+  overflow:hidden;
+}
+`;
+
+document.head.append(styleV16);
+
+// Notifications
+
+const notificationLink = element('a','🔔 Известия');
+notificationLink.href = '#notificationsPanel';
+notificationLink.hidden = true;
+
+document.querySelector('nav').append(notificationLink);
+
+const notificationsPanel = document.createElement('section');
+notificationsPanel.id = 'notificationsPanel';
+notificationsPanel.hidden = true;
+
+const notificationRefresh = element('button',
+  'Обнови известията');
+
+const notificationReadAll = element('button',
+  'Отбележи всички като прочетени');
+
+const notificationList = document.createElement('div');
+
+notificationsPanel.append(
+  element('h2','🔔 Моите известия'),
+  notificationRefresh,
+  notificationReadAll,
+  notificationList
+);
+
+document.querySelector('main').append(notificationsPanel);
+
+let notificationEpoch = 0;
+
+async function loadNotifications() {
+  const epoch = ++notificationEpoch;
+  const uid = user?.id;
+
+  notificationLink.hidden = !uid;
+  notificationsPanel.hidden = !uid;
+  notificationList.replaceChildren();
+
+  if (!uid) return;
+
+  try {
+    const {data,error} = await db
+      .from('notifications')
+      .select('id,message,is_read,created_at')
+      .eq('user_id',uid)
+      .order('created_at',{ascending:false})
+      .limit(100);
+
+    if (epoch !== notificationEpoch ||
+        user?.id !== uid) return;
+
+    if (error) throw error;
+
+    const unread = await db
+      .from('notifications')
+      .select('id',{count:'exact',head:true})
+      .eq('user_id',uid)
+      .eq('is_read',false);
+
+    if (epoch !== notificationEpoch ||
+        user?.id !== uid) return;
+
+    if (unread.error) throw unread.error;
+
+    notificationLink.textContent =
+      '🔔 Известия ('+unread.count+')';
+
+    if (!data.length) {
+      notificationList.textContent =
+        'Нямаш нови известия.';
+    }
+
+    for (const n of data) {
+      const article = document.createElement('article');
+
+      article.append(
+        element('strong',
+          n.is_read ? 'Прочетено' : 'Ново известие'),
+        element('p',n.message),
+        element('small',
+          new Date(n.created_at).toLocaleString('bg-BG'))
+      );
+
+      if (!n.is_read) {
+        article.style.borderLeft = '4px solid #f4b52c';
+
+        const read = element('button','Прочетено');
+
+        read.onclick = async () => {
+          if (user?.id !== uid) return;
+
+          const {error} = await db
+            .from('notifications')
+            .update({is_read:true})
+            .eq('id',n.id)
+            .eq('user_id',uid);
+
+          if (error) return err(error);
+
+          loadNotifications();
+        };
+
+        article.append(read);
+      }
+
+      notificationList.append(article);
+    }
+
+  } catch(e) {
+    if (epoch === notificationEpoch) {
+      notificationList.textContent =
+        'Грешка: '+e.message;
+    }
+  }
+}
+
+notificationRefresh.onclick = loadNotifications;
+notificationLink.onclick = loadNotifications;
+
+notificationReadAll.onclick = async () => {
+  const uid = user?.id;
+  if (!uid) return;
+
+  const {error} = await db
+    .from('notifications')
+    .update({is_read:true})
+    .eq('user_id',uid)
+    .eq('is_read',false);
+
+  if (error) return err(error);
+
+  loadNotifications();
+};
+
+// My reports and author protection
+
+let mineOnly = false;
+let authorEpoch = 0;
+
+const mineButton = element('button',
+  'Покажи моите сигнали');
+
+mineButton.hidden = true;
+followFilter.after(mineButton);
+
+const authorCache = new Map();
+
+async function checkAuthor(reportId,uid) {
+  const key = uid+':'+reportId;
+
+  if (!authorCache.has(key)) {
+    const {data,error} = await db.rpc(
+      'is_report_author',
+      {p_report_id:reportId}
+    );
+
+    if (error) throw error;
+
+    if (user?.id !== uid) return false;
+
+    authorCache.set(key,Boolean(data));
+  }
+
+  return authorCache.get(key);
+}
+
+const participationV15 = updateParticipation;
+
+updateParticipation = async function() {
+  const epoch = ++authorEpoch;
+  const uid = user?.id;
+
+  await participationV15();
+
+  if (epoch !== authorEpoch ||
+      user?.id !== uid) return;
+
+  mineButton.hidden = !uid;
+
+  if (!uid) return;
+
+  const articles = [
+    ...$('reports').querySelectorAll('article')
+  ];
+
+  for (const article of articles) {
+
+    const number =
+      article.querySelector('strong')?.textContent;
+
+    const r = allReports.find(
+      x => x.report_number === number
+    );
+
+    if (!r) continue;
+
+    const buttons = [...article.querySelectorAll('button')]
+      .filter(b =>
+        b.textContent === 'Потвърждавам проблема'
+      );
+
+    for (const b of buttons) b.disabled = true;
+
+    try {
+      const own = await checkAuthor(r.id,uid);
+
+      if (epoch !== authorEpoch ||
+          user?.id !== uid) return;
+
+      if (own) {
+
+        for (const b of buttons) b.remove();
+
+        if (!article.dataset.ownLabel) {
+          const tag = element('p','ТВОЙ СИГНАЛ');
+          tag.style.color = '#4ade80';
+          tag.style.fontWeight = 'bold';
+          article.prepend(tag);
+          article.dataset.ownLabel = 'true';
+        }
+
+      } else {
+        for (const b of buttons) b.disabled = false;
+      }
+
+      if (mineOnly && !own) article.hidden = true;
+
+    } catch(e) {
+      for (const b of buttons) b.disabled = true;
+      if (mineOnly) article.hidden = true;
+    }
+  }
+};
+
+mineButton.onclick = () => {
+  mineOnly = !mineOnly;
+  followedOnly = false;
+
+  followFilter.textContent =
+    'Покажи наблюдаваните сигнали';
+
+  mineButton.textContent = mineOnly
+    ? 'Покажи всички сигнали'
+    : 'Покажи моите сигнали';
+
+  render();
+};
+
+const followClickV15 = followFilter.onclick;
+
+followFilter.onclick = () => {
+  mineOnly = false;
+  mineButton.textContent = 'Покажи моите сигнали';
+  followClickV15();
+};
+
+// Institution statistics
+
+const statisticsLink = element('a','📊 Статистика');
+statisticsLink.href = '#statisticsPanel';
+
+document.querySelector('nav').append(statisticsLink);
+
+const statisticsPanel = document.createElement('section');
+statisticsPanel.id = 'statisticsPanel';
+
+const statisticsRefresh = element('button',
+  'Обнови статистиката');
+
+const statisticsList = document.createElement('div');
+
+statisticsPanel.append(
+  element('h2','Статистика на институциите'),
+  element('small',
+    'Данни от платформата, включително тестови сигнали.'),
+  statisticsRefresh,
+  statisticsList
+);
+
+document.querySelector('main').append(statisticsPanel);
+
+let statisticsEpoch = 0;
+
+async function loadStatistics() {
+  const epoch = ++statisticsEpoch;
+
+  statisticsList.textContent = 'Зареждане...';
+
+  try {
+    const {data,error} = await db.rpc(
+      'institution_statistics'
+    );
+
+    if (epoch !== statisticsEpoch) return;
+    if (error) throw error;
+
+    statisticsList.replaceChildren();
+
+    if (!data.length) {
+      statisticsList.textContent =
+        'Все още няма достатъчно данни.';
+    }
+
+    for (const r of data) {
+      const article = document.createElement('article');
+
+      const percent = Math.max(0,Math.min(
+        100,Number(r.resolution_percent)||0
+      ));
+
+      article.append(
+        element('h3',r.institution_name),
+        element('p','Общо възложени: '+r.total_reports),
+        element('p','Отстранени: '+r.resolved_reports),
+        element('p','Неприключени: '+
+          (Number(r.total_reports)-Number(r.resolved_reports))),
+        element('p','Просрочени: '+r.overdue_reports),
+        element('p','Отстранени: '+percent+'%'),
+        element('p','Средно време: '+
+          (r.average_days == null
+            ? 'Няма данни'
+            : r.average_days+' дни'))
+      );
+
+      const progress = document.createElement('div');
+      progress.className = 'statProgress';
+
+      const bar = document.createElement('div');
+      bar.style.cssText =
+        'height:100%;background:#4ade80;width:'+percent+'%';
+
+      progress.append(bar);
+      article.append(progress);
+      statisticsList.append(article);
+    }
+
+  } catch(e) {
+    if (epoch === statisticsEpoch) {
+      statisticsList.textContent =
+        'Грешка при статистиката: '+e.message;
+    }
+  }
+}
+
+statisticsRefresh.onclick = loadStatistics;
+statisticsLink.onclick = loadStatistics;
+
+// Session and refresh
+
+const sessionV15 = session;
+
+session = function(s) {
+  notificationEpoch++;
+  authorEpoch++;
+  statisticsEpoch++;
+  authorCache.clear();
+
+  mineOnly = false;
+  mineButton.textContent = 'Покажи моите сигнали';
+
+  sessionV15(s);
+
+  notificationLink.hidden = !user;
+  notificationsPanel.hidden = !user;
+  notificationList.replaceChildren();
+
+  mineButton.hidden = !user;
+
+  setTimeout(loadNotifications,0);
+  setTimeout(loadStatistics,0);
+};
+
+$('refresh').onclick = async () => {
+  await load();
+  await loadNotifications();
+  await loadStatistics();
+};
+
+setInterval(() => {
+  if (user && !document.hidden) {
+    loadNotifications();
+  }
+},60000);
+
+document.title = 'ПЪТ КОНТРОЛ 1.6';
+
+document.querySelector('.brand div div').textContent =
+  'За по-безопасни пътища · 1.6';
+
+render();
+loadNotifications();
+loadStatistics();
 </script></body></html>
